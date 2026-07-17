@@ -1,0 +1,1086 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XDF Inspector</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --panel: #ffffff;
+    --panel-2: #f4f4f4;
+    --ink: #111111;
+    --ink-soft: #3d3d3d;
+    --muted: #767676;
+    --line: #e4e4e4;
+    --line-strong: #cbcbcb;
+    --grid: #eeeeee;
+    --danger: #9c1f2b;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+    --sans: "Helvetica Neue", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    flex-direction: column;
+  }
+  .eyebrow { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+
+  /* ---- header ---- */
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 14px 22px;
+    background: var(--panel); border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line); flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .brand .glyph { color: var(--ink); width: 34px; height: 16px; display: block; }
+  .brand .name { font-size: 15px; font-weight: 700; letter-spacing: 0.01em; }
+  .divider { width: 1px; height: 20px; background: var(--line-strong); flex-shrink: 0; }
+  #fileStats { color: var(--muted); font-family: var(--mono); font-size: 11.5px; flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #fileStats b { color: var(--ink); font-weight: 600; }
+  button { font-family: inherit; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  #openBtn {
+    background: var(--ink); border: 1px solid var(--ink); color: #fff;
+    font: 600 12px/1 var(--sans); letter-spacing: 0.04em; padding: 9px 16px; border-radius: 4px;
+    text-transform: uppercase; white-space: nowrap;
+  }
+  #openBtn:hover { background: #000; }
+
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  /* ---- empty state ---- */
+  #drop { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: pointer; }
+  #drop .inner {
+    border: 1px dashed var(--line-strong); border-radius: 10px; background: var(--panel);
+    padding: 54px 60px; text-align: center; max-width: 480px; transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  #drop.over .inner, #drop:hover .inner { border-color: var(--ink); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.06); }
+  #drop .mark { color: var(--ink); width: 76px; height: auto; margin-bottom: 22px; }
+  #drop h1 { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 10px; color: var(--ink); }
+  #drop p { color: var(--muted); margin: 5px 0; font-size: 13px; }
+  #drop .eyebrow { margin-bottom: 18px; }
+
+  #status { display: none; padding: 12px 22px; color: var(--muted); font-family: var(--mono); font-size: 12px; letter-spacing: 0.04em; }
+  #warnings {
+    display: none; margin: 12px 22px 0; padding: 10px 14px;
+    border: 1px solid #e0c3c6; border-left: 3px solid var(--danger); border-radius: 4px;
+    background: #faf2f3; color: var(--danger); font-family: var(--mono); font-size: 12px; white-space: pre-wrap;
+  }
+
+  /* ---- inspector ---- */
+  #inspector { flex: 1; min-height: 0; display: none; }
+  #inspector.active { display: flex; }
+  aside { width: 312px; flex-shrink: 0; overflow-y: auto; border-right: 1px solid var(--line); padding: 14px; background: var(--panel-2); }
+  .listhead { padding: 2px 4px 12px; }
+  .card {
+    width: 100%; text-align: left; display: block;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 5px; padding: 12px 13px; margin-bottom: 9px; cursor: pointer; color: inherit; font: inherit;
+    transition: border-color 0.12s, box-shadow 0.12s, background 0.12s;
+  }
+  .card:hover { border-color: var(--line-strong); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05); }
+  .card.selected { border-color: var(--ink-soft); background: var(--panel-2); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.07); }
+  .card .name { font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .card .name .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .type { color: var(--muted); font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .meta { color: var(--muted); font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card canvas { display: block; width: 100%; height: 30px; margin-top: 10px; }
+
+  #detail { flex: 1; overflow-y: auto; padding: 26px 32px; min-width: 0; }
+  #detail h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 3px; word-break: break-word; }
+  #detail h2 .type { color: var(--muted); font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; margin-left: 12px; }
+  #detail .sub { color: var(--muted); font-family: var(--mono); font-size: 12px; margin-bottom: 22px; word-break: break-word; }
+
+  .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1px; margin-bottom: 26px; background: var(--line); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .kv > div { background: var(--panel); padding: 11px 13px; min-width: 0; }
+  .kv .k { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.13em; text-transform: uppercase; color: var(--muted); }
+  .kv .v { font-family: var(--mono); font-size: 14px; margin-top: 4px; word-break: break-word; overflow-wrap: anywhere; color: var(--ink); }
+
+  .section-label { margin: 0 0 10px; }
+  .plotwrap { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; margin-bottom: 8px; }
+  .plotwrap canvas { display: block; width: 100%; }
+  .plotnote { color: var(--muted); font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.04em; margin: 8px 0 26px; }
+  .viz-scroll { max-height: 640px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); position: relative; }
+  .colorbar { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.04em; color: var(--muted); text-transform: uppercase; }
+  .colorbar .grad { height: 10px; width: 150px; border: 1px solid var(--line-strong); border-radius: 2px; }
+  .gain-ctl { display: flex; gap: 6px; }
+
+  /* ---- visualizer tabs ---- */
+  .viz-tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .viz-tab { background: var(--panel); border: 1px solid var(--line-strong); color: var(--ink-soft); font: 600 11px/1 var(--sans); letter-spacing: 0.04em; text-transform: uppercase; padding: 7px 12px; border-radius: 4px; cursor: pointer; }
+  .viz-tab.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+  /* ---- interactive plot controls ---- */
+  .plot-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+  .chip-actions { display: flex; gap: 6px; }
+  .chip-actions button, .btn-reset { background: var(--panel); border: 1px solid var(--line-strong); color: var(--ink-soft); font: 600 10px/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
+  .chip-actions button:hover, .btn-reset:hover { border-color: var(--ink); color: var(--ink); }
+  .btn-reset { margin-left: auto; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 108px; overflow: auto; margin-bottom: 12px; padding: 2px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font: 500 11px/1 var(--mono); padding: 5px 8px; border-radius: 12px; cursor: pointer; white-space: nowrap; }
+  .chip .sw { width: 8px; height: 8px; border-radius: 2px; background: var(--muted); flex-shrink: 0; }
+  .chip.active { border-color: var(--ink); color: var(--ink); background: #f4f4f4; }
+  .chip.disabled { opacity: 0.4; pointer-events: none; }
+  .plot-interactive { position: relative; }
+  .plot-interactive canvas { display: block; width: 100%; cursor: crosshair; }
+  .plot-readout { position: absolute; top: 8px; pointer-events: none; background: rgba(255, 255, 255, 0.97); border: 1px solid var(--line-strong); border-radius: 5px; padding: 8px 10px; font: 11px/1.5 var(--mono); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.09); min-width: 150px; max-width: 62%; z-index: 2; }
+  .ro-head { color: var(--ink); font-weight: 600; margin-bottom: 5px; white-space: nowrap; }
+  .ro-rel { color: var(--muted); font-weight: 400; }
+  .ro-row { display: flex; align-items: center; gap: 7px; }
+  .ro-row .sw { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+  .ro-lab { color: var(--ink-soft); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+  .ro-val { color: var(--ink); font-weight: 600; white-space: nowrap; }
+
+  /* ---- marker table ---- */
+  .marker-filter { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .marker-filter input { flex: 1; min-width: 160px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 4px; padding: 7px 10px; font: 12px var(--mono); color: var(--ink); }
+  .marker-filter input:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .marker-count { color: var(--muted); font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.04em; white-space: nowrap; }
+  .tablewrap { border: 1px solid var(--line); border-radius: 6px; overflow: auto; margin-bottom: 20px; max-height: 460px; }
+  table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12px; }
+  thead th { background: var(--panel-2); position: sticky; top: 0; }
+  th, td { text-align: left; padding: 7px 13px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:nth-child(even) td { background: #fafafa; }
+  th { color: var(--muted); font-weight: 500; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+  td { color: var(--ink-soft); white-space: nowrap; }
+  td.val { color: var(--ink); white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
+
+  details { margin-bottom: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  summary { cursor: pointer; color: var(--ink-soft); font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; padding: 3px 0; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "+ "; color: var(--ink); font-weight: 700; }
+  details[open] summary::before { content: "- "; }
+  summary:hover { color: var(--ink); }
+  pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 14px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.6; margin: 10px 0 0; color: var(--ink-soft); }
+  pre .tag { color: var(--ink); font-weight: 600; }
+  .note { color: var(--muted); font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.04em; margin: 10px 0 18px; }
+
+  @media (max-width: 720px) {
+    #inspector.active { flex-direction: column; }
+    aside { width: 100%; border-right: none; border-bottom: 1px solid var(--line); max-height: 42%; }
+    #detail { padding: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg class="glyph" viewBox="0 0 68 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2 12 L10 12 L14 4 L20 20 L26 8 L31 12 L40 12 L44 3 L50 21 L56 12 L66 12"/>
+    </svg>
+    <span class="name">XDF Inspector</span>
+  </div>
+  <div class="divider"></div>
+  <div class="eyebrow">Extensible Data Format</div>
+  <div id="fileStats"></div>
+  <button id="openBtn" type="button">Open .xdf</button>
+  <input type="file" id="fileInput" accept=".xdf,.xdfz,.gz" hidden>
+</header>
+
+<main>
+  <div id="warnings"></div>
+  <div id="status">Parsing...</div>
+
+  <section id="drop">
+    <div class="inner">
+      <svg class="mark" viewBox="0 0 96 30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 15 L12 15 L17 5 L24 25 L31 9 L37 15 L48 15 L53 3 L60 27 L67 11 L72 15 L84 15 L88 9 L94 15"/>
+      </svg>
+      <div class="eyebrow">Lab Streaming Layer</div>
+      <h1>Open an XDF recording to inspect</h1>
+      <p>Drop a file here, or click to browse (.xdf or gzipped .xdfz)</p>
+      <p>Everything is parsed in this tab. Your recording never leaves this device.</p>
+    </div>
+  </section>
+
+  <section id="inspector">
+    <aside id="streamList" aria-label="Streams"></aside>
+    <section id="detail"></section>
+  </section>
+</main>
+
+<script>
+// ==XDF-PARSER-BEGIN==
+// Minimal read-only parser for the XDF format (https://github.com/sccn/xdf).
+// Timestamps are reported exactly as recorded; no clock-offset correction is applied.
+const XDF = (() => {
+  'use strict';
+  const FORMAT_SIZE = { int8: 1, int16: 2, int32: 4, int64: 8, float32: 4, double64: 8 };
+
+  function tagText(xml, tag) {
+    const m = xml && xml.match(new RegExp('<' + tag + '>([\\s\\S]*?)</' + tag + '>'));
+    return m ? m[1].trim() : null;
+  }
+
+  function channelLabels(xml) {
+    const labels = [];
+    const re = /<channel>([\s\S]*?)<\/channel>/g;
+    let m;
+    while (xml && (m = re.exec(xml))) labels.push(tagText(m[1], 'label') || '');
+    return labels;
+  }
+
+  function parse(buffer) {
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+    const td = new TextDecoder();
+    if (bytes.length < 4 || td.decode(bytes.subarray(0, 4)) !== 'XDF:') {
+      throw new Error('Not an XDF file: missing "XDF:" magic bytes');
+    }
+    let pos = 4;
+    const warnings = [];
+    const streams = new Map();
+    let fileHeaderXML = null;
+    let boundaries = 0;
+
+    function varlen() {
+      const n = view.getUint8(pos); pos++;
+      let v;
+      if (n === 1) v = view.getUint8(pos);
+      else if (n === 4) v = view.getUint32(pos, true);
+      else if (n === 8) v = Number(view.getBigUint64(pos, true));
+      else throw new Error('invalid varlen int size ' + n + ' at byte ' + (pos - 1));
+      pos += n;
+      return v;
+    }
+
+    function stream(id) {
+      let s = streams.get(id);
+      if (!s) {
+        s = {
+          id, headerXML: null, footerXML: null, name: 'Stream ' + id, type: '',
+          format: null, channelCount: 0, nominalSrate: 0, labels: [],
+          timestamps: [], channels: [], strings: [], clockOffsets: [],
+          _lastTs: NaN, _tdiff: 0,
+        };
+        streams.set(id, s);
+      }
+      return s;
+    }
+
+    while (pos < bytes.length) {
+      const chunkStart = pos;
+      let len, tag;
+      try {
+        len = varlen();
+        tag = view.getUint16(pos, true); pos += 2;
+      } catch (e) {
+        warnings.push('Truncated chunk header at byte ' + chunkStart + '. Stopped reading.');
+        break;
+      }
+      const end = pos + len - 2;
+      if (len < 2 || end > bytes.length) {
+        warnings.push('Chunk at byte ' + chunkStart + ' has invalid length ' + len + '. Stopped reading.');
+        break;
+      }
+      try {
+        if (tag === 1) { // FileHeader
+          fileHeaderXML = td.decode(bytes.subarray(pos, end));
+        } else if (tag === 2) { // StreamHeader
+          const id = view.getUint32(pos, true);
+          const s = stream(id);
+          s.headerXML = td.decode(bytes.subarray(pos + 4, end));
+          s.name = tagText(s.headerXML, 'name') || s.name;
+          s.type = tagText(s.headerXML, 'type') || '';
+          s.format = tagText(s.headerXML, 'channel_format');
+          s.channelCount = parseInt(tagText(s.headerXML, 'channel_count') || '0', 10) || 0;
+          s.nominalSrate = parseFloat(tagText(s.headerXML, 'nominal_srate') || '0') || 0;
+          s._tdiff = s.nominalSrate > 0 ? 1 / s.nominalSrate : 0;
+          s.labels = channelLabels(s.headerXML);
+          if (s.format !== 'string' && s.channels.length === 0) {
+            for (let c = 0; c < s.channelCount; c++) s.channels.push([]);
+          }
+        } else if (tag === 3) { // Samples
+          const id = view.getUint32(pos, true); pos += 4;
+          const s = stream(id);
+          if (!s.headerXML) throw new Error('samples appeared before the header of stream ' + id);
+          const isString = s.format === 'string';
+          const size = FORMAT_SIZE[s.format];
+          if (!isString && !size) throw new Error('unknown channel format "' + s.format + '"');
+          const n = varlen();
+          for (let i = 0; i < n; i++) {
+            const tb = view.getUint8(pos); pos++;
+            let ts;
+            if (tb === 8) { ts = view.getFloat64(pos, true); pos += 8; }
+            else ts = isNaN(s._lastTs) ? 0 : s._lastTs + s._tdiff;
+            s._lastTs = ts;
+            s.timestamps.push(ts);
+            if (isString) {
+              const vals = [];
+              for (let c = 0; c < s.channelCount; c++) {
+                const slen = varlen();
+                vals.push(td.decode(bytes.subarray(pos, pos + slen)));
+                pos += slen;
+              }
+              s.strings.push(vals);
+            } else {
+              for (let c = 0; c < s.channelCount; c++) {
+                let v;
+                switch (s.format) {
+                  case 'float32': v = view.getFloat32(pos, true); break;
+                  case 'double64': v = view.getFloat64(pos, true); break;
+                  case 'int8': v = view.getInt8(pos); break;
+                  case 'int16': v = view.getInt16(pos, true); break;
+                  case 'int32': v = view.getInt32(pos, true); break;
+                  case 'int64': v = Number(view.getBigInt64(pos, true)); break;
+                }
+                pos += size;
+                s.channels[c].push(v);
+              }
+            }
+          }
+        } else if (tag === 4) { // ClockOffset
+          const id = view.getUint32(pos, true);
+          stream(id).clockOffsets.push({
+            time: view.getFloat64(pos + 4, true),
+            offset: view.getFloat64(pos + 12, true),
+          });
+        } else if (tag === 5) { // Boundary
+          boundaries++;
+        } else if (tag === 6) { // StreamFooter
+          const id = view.getUint32(pos, true);
+          stream(id).footerXML = td.decode(bytes.subarray(pos + 4, end));
+        } else {
+          warnings.push('Unknown chunk tag ' + tag + ' at byte ' + chunkStart + '. Skipped.');
+        }
+      } catch (e) {
+        warnings.push('Chunk at byte ' + chunkStart + ' (tag ' + tag + '): ' + e.message + '. Skipped rest of chunk.');
+      }
+      pos = end; // the declared chunk length is authoritative; this recovers from bad chunk bodies
+    }
+
+    const out = [];
+    for (const s of streams.values()) {
+      const n = s.timestamps.length;
+      s.sampleCount = n;
+      s.firstTimestamp = n ? s.timestamps[0] : null;
+      s.lastTimestamp = n ? s.timestamps[n - 1] : null;
+      s.duration = n > 1 ? s.lastTimestamp - s.firstTimestamp : 0;
+      s.effectiveSrate = n > 1 && s.duration > 0 ? (n - 1) / s.duration : 0;
+      delete s._lastTs; delete s._tdiff;
+      out.push(s);
+    }
+    out.sort((a, b) => a.id - b.id);
+    return { fileHeaderXML, streams: out, boundaries, warnings };
+  }
+
+  return { parse };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = XDF;
+// ==XDF-PARSER-END==
+</script>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  // Color is reserved for the multichannel plot, where it separates traces.
+  const TRACE_COLORS = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e', '#17a2a8', '#8c564b', '#7f7f7f', '#1b9e77', '#e6ab02', '#5254a3', '#a6761d'];
+  const INK = '#111111', GRID = '#eeeeee', AXIS_TEXT = '#767676', BASELINE = '#dddddd';
+  const DEFAULT_VISIBLE = 8;   // channels shown when a stream is first opened
+  const MAX_VISIBLE = 16;      // channels drawn at once, for legibility
+  const CHIP_CAP = 512;        // channel toggles rendered, to bound the DOM
+  const MAX_MARKER_ROWS = 2000;
+  const DASH = '-';
+  const traceColor = (c) => TRACE_COLORS[c % TRACE_COLORS.length];
+  let result = null;
+  let redrawActivePlot = null; // the mounted interactive plot's redraw fn, for window resize
+
+  // ---------- formatting ----------
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmtBytes = (b) => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : b < 1073741824 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1073741824).toFixed(2) + ' GB';
+  const fmtNum = (n) => n == null ? DASH : Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 3 });
+  function fmtDur(s) {
+    if (s == null) return DASH;
+    if (s < 60) return s.toFixed(s < 10 ? 2 : 1) + ' s';
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + ' m ' + (s - m * 60).toFixed(1) + ' s';
+    return Math.floor(m / 60) + ' h ' + (m % 60) + ' m';
+  }
+  function fmtVal(v) {
+    if (v == null || !Number.isFinite(v)) return 'n/a';
+    const a = Math.abs(v);
+    if (a !== 0 && (a >= 1e5 || a < 1e-3)) return v.toExponential(3);
+    return String(Math.round(v * 1e4) / 1e4);
+  }
+  function prettyXML(xml) {
+    const lines = xml.replace(/>\s*</g, '>\n<').split('\n');
+    let depth = 0, out = [];
+    for (const line of lines) {
+      const t = line.trim();
+      if (!t) continue;
+      const closes = /^<\//.test(t);
+      const selfContained = /^<[^>]+>[^<]*<\/[^>]+>$/.test(t) || /\/>$/.test(t) || /^<\?/.test(t);
+      if (closes) depth = Math.max(0, depth - 1);
+      out.push('  '.repeat(depth) + t);
+      if (!closes && !selfContained && /^<[^!?]/.test(t)) depth++;
+    }
+    return out.join('\n');
+  }
+  const xmlHtml = (xml) => esc(prettyXML(xml)).replace(/(&lt;\/?[\w:?-]+.*?&gt;)/g, '<span class="tag">$1</span>');
+
+  // ---------- canvas / signal math ----------
+  function setupCanvas(canvas, cssH) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth || canvas.parentElement.clientWidth || 300;
+    canvas.width = Math.max(1, Math.round(w * dpr));
+    canvas.height = Math.max(1, Math.round(cssH * dpr));
+    canvas.style.height = cssH + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w, h: cssH, dpr };
+  }
+  function extentRange(data, i0, i1) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = i0; i < i1; i++) { const v = data[i]; if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+    return [lo, hi];
+  }
+  function envelopeRange(data, w, i0, i1) {
+    const n = i1 - i0, mins = new Float64Array(w), maxs = new Float64Array(w);
+    for (let x = 0; x < w; x++) {
+      const a = i0 + Math.floor(x / w * n), b = Math.max(a + 1, i0 + Math.floor((x + 1) / w * n));
+      let mn = Infinity, mx = -Infinity;
+      for (let i = a; i < b && i < i1; i++) { const v = data[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+      mins[x] = mn; maxs[x] = mx;
+    }
+    return { mins, maxs };
+  }
+  // diverging colormap for the heatmap: t in [-1, 1] -> blue .. near-white .. red
+  function divColor(t) {
+    t = Math.max(-1, Math.min(1, t));
+    const blue = [59, 76, 192], white = [242, 242, 242], red = [180, 24, 38];
+    const a = t < 0 ? blue : white, b = t < 0 ? white : red, f = t < 0 ? t + 1 : t;
+    return [Math.round(a[0] + (b[0] - a[0]) * f), Math.round(a[1] + (b[1] - a[1]) * f), Math.round(a[2] + (b[2] - a[2]) * f)];
+  }
+
+  // one channel into [x0, x0+plotW], vertical map y(v) supplied by caller
+  function strokeChannel(ctx, data, i0, i1, x0, plotW, y, color) {
+    const n = i1 - i0;
+    if (n <= 0) return;
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.beginPath();
+    if (n <= plotW * 2) {
+      for (let k = i0; k < i1; k++) {
+        const px = x0 + (n === 1 ? 0 : (k - i0) / (n - 1) * plotW);
+        k === i0 ? ctx.moveTo(px, y(data[k])) : ctx.lineTo(px, y(data[k]));
+      }
+    } else {
+      const cols = Math.floor(plotW);
+      const { mins, maxs } = envelopeRange(data, cols, i0, i1);
+      for (let x = 0; x < cols; x++) {
+        if (!Number.isFinite(mins[x])) continue;
+        ctx.moveTo(x0 + x + 0.5, y(mins[x]));
+        ctx.lineTo(x0 + x + 0.5, Math.min(y(maxs[x]) + 0.75, y(mins[x])));
+      }
+    }
+    ctx.stroke();
+  }
+
+  // simple non-interactive sparkline for the stream list
+  function drawSparkline(canvas, s) {
+    const { ctx, w, h } = setupCanvas(canvas, 30);
+    if (s.format === 'string' || !s.channels.length) {
+      ctx.strokeStyle = INK; ctx.lineWidth = 1;
+      const t0 = s.firstTimestamp, span = s.duration || 1;
+      ctx.beginPath();
+      for (const ts of s.timestamps) { const x = (ts - t0) / span * (w - 2) + 1; ctx.moveTo(x, 5); ctx.lineTo(x, h - 5); }
+      ctx.stroke();
+    } else if (s.channels[0] && s.channels[0].length) {
+      const data = s.channels[0], n = data.length;
+      let [lo, hi] = extentRange(data, 0, n); if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
+      const span = hi - lo || 1;
+      strokeChannel(ctx, data, 0, n, 0, w, (v) => 3 + (h - 6) - ((v - lo) / span) * (h - 6), INK);
+    }
+  }
+
+  // ---------- built-in visualizer: interactive signal preview ----------
+  function renderSignalPlot(container, s, api) {
+    const total = s.sampleCount;
+    const count = s.channels.length;
+    const visible = [];
+    for (let c = 0; c < count && visible.length < DEFAULT_VISIBLE; c++) visible.push(c);
+    let view = { i0: 0, i1: total };
+
+    const wrap = document.createElement('div');
+    wrap.innerHTML =
+      '<div class="plot-toolbar">' +
+        '<div class="chip-actions">' +
+          '<button type="button" data-act="first">First ' + Math.min(DEFAULT_VISIBLE, count) + '</button>' +
+          '<button type="button" data-act="clear">Clear</button>' +
+        '</div>' +
+        '<div class="plot-zoominfo eyebrow"></div>' +
+        '<button type="button" class="btn-reset" data-act="reset">Reset zoom</button>' +
+      '</div>' +
+      '<div class="chips"></div>' +
+      '<div class="plotwrap plot-interactive"><canvas></canvas><div class="plot-readout" hidden></div></div>' +
+      '<div class="plotnote">drag to zoom, double click to reset. up to ' + MAX_VISIBLE + ' channels at once, each auto-scaled. timestamps as recorded, no clock-offset correction.</div>';
+    container.appendChild(wrap);
+
+    const chipsEl = wrap.querySelector('.chips');
+    const canvas = wrap.querySelector('canvas');
+    const readout = wrap.querySelector('.plot-readout');
+    const zoomInfo = wrap.querySelector('.plot-zoominfo');
+
+    // channel toggles
+    const chipCount = Math.min(count, CHIP_CAP);
+    for (let c = 0; c < chipCount; c++) {
+      const chip = document.createElement('button');
+      chip.type = 'button'; chip.className = 'chip'; chip.dataset.c = c;
+      const label = s.labels[c] || 'ch ' + (c + 1);
+      chip.innerHTML = '<span class="sw"></span>' + esc(label);
+      chip.title = label;
+      chip.addEventListener('click', () => toggleChannel(c));
+      chipsEl.appendChild(chip);
+    }
+    if (count > CHIP_CAP) {
+      const more = document.createElement('div');
+      more.className = 'note'; more.style.margin = '4px 0 0';
+      more.textContent = 'showing toggles for the first ' + CHIP_CAP + ' of ' + count + ' channels';
+      chipsEl.after(more);
+    }
+
+    function syncChips() {
+      const atMax = visible.length >= MAX_VISIBLE;
+      chipsEl.querySelectorAll('.chip').forEach((chip) => {
+        const c = +chip.dataset.c;
+        const on = visible.includes(c);
+        chip.classList.toggle('active', on);
+        chip.classList.toggle('disabled', !on && atMax);
+        chip.querySelector('.sw').style.background = on ? traceColor(c) : 'var(--muted)';
+      });
+    }
+    function toggleChannel(c) {
+      const i = visible.indexOf(c);
+      if (i >= 0) visible.splice(i, 1);
+      else { if (visible.length >= MAX_VISIBLE) return; visible.push(c); visible.sort((a, b) => a - b); }
+      syncChips(); draw(); overlay(null);
+    }
+
+    let geom = null, baseImage = null;
+
+    function draw() {
+      const nv = visible.length;
+      const bandH = nv ? Math.max(30, Math.min(72, 470 / nv)) : 60;
+      const bodyH = Math.max(40, bandH * Math.max(nv, 1));
+      const totalH = bodyH + 22;
+      const { ctx, w } = setupCanvas(canvas, totalH);
+      ctx.font = '10px ui-monospace, Menlo, monospace';
+      let lw = 40;
+      for (const c of visible) lw = Math.max(lw, ctx.measureText((s.labels[c] || 'ch ' + (c + 1)).slice(0, 18)).width + 14);
+      const labelW = Math.round(Math.max(40, Math.min(150, lw)));
+      const plotW = Math.max(1, w - labelW - 6);
+      const i0 = view.i0, i1 = view.i1;
+
+      ctx.strokeStyle = GRID; ctx.lineWidth = 1;
+      for (let g = 0; g <= 8; g++) { const x = labelW + plotW * g / 8; ctx.beginPath(); ctx.moveTo(x + 0.5, 2); ctx.lineTo(x + 0.5, bodyH); ctx.stroke(); }
+
+      const ch = [];
+      if (nv === 0) {
+        ctx.fillStyle = AXIS_TEXT; ctx.font = '11px ui-monospace, Menlo, monospace';
+        ctx.fillText('no channels selected', labelW + 8, bodyH / 2);
+      }
+      visible.forEach((c, k) => {
+        const y0 = k * bandH;
+        ctx.strokeStyle = BASELINE; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(labelW, y0 + bandH - 0.5); ctx.lineTo(w, y0 + bandH - 0.5); ctx.stroke();
+        ctx.fillStyle = AXIS_TEXT; ctx.font = '10px ui-monospace, Menlo, monospace';
+        ctx.fillText((s.labels[c] || 'ch ' + (c + 1)).slice(0, 18), 4, y0 + bandH / 2 + 3);
+        const data = s.channels[c];
+        let [lo, hi] = extentRange(data, i0, i1); if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
+        const span = hi - lo || 1;
+        const yy = (v) => y0 + 6 + (bandH - 12) - ((v - lo) / span) * (bandH - 12);
+        strokeChannel(ctx, data, i0, i1, labelW, plotW, yy, traceColor(c));
+        ch.push({ c, y: yy });
+      });
+
+      ctx.fillStyle = AXIS_TEXT; ctx.font = '10px ui-monospace, Menlo, monospace';
+      const rel = (idx) => (s.timestamps[idx] - s.timestamps[0]);
+      ctx.fillText('+' + rel(i0).toFixed(2) + ' s', labelW, totalH - 5);
+      const endTxt = '+' + rel(i1 - 1).toFixed(2) + ' s';
+      ctx.fillText(endTxt, w - ctx.measureText(endTxt).width - 4, totalH - 5);
+
+      geom = { labelW, plotW, bandH, bodyH, nv, i0, i1, ch, w };
+      baseImage = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const zoomed = (i1 - i0) < total;
+      zoomInfo.textContent = zoomed
+        ? 'zoom: samples ' + i0.toLocaleString() + ' to ' + (i1 - 1).toLocaleString() + ' (' + fmtDur(rel(i1 - 1) - rel(i0)) + ')'
+        : 'full record: ' + total.toLocaleString() + ' samples';
+    }
+
+    function idxAt(mx) {
+      const { labelW, plotW, i0, i1 } = geom;
+      const cx = Math.max(labelW, Math.min(labelW + plotW, mx));
+      const frac = plotW ? (cx - labelW) / plotW : 0;
+      return { cx, idx: Math.max(i0, Math.min(i1 - 1, Math.round(i0 + frac * (i1 - i0 - 1)))) };
+    }
+
+    function overlay(mx) {
+      if (!baseImage) return;
+      const ctx = canvas.getContext('2d');
+      ctx.putImageData(baseImage, 0, 0);
+      if (mx == null || !geom || geom.nv === 0) { readout.hidden = true; return; }
+      const { cx, idx } = idxAt(mx);
+      ctx.strokeStyle = 'rgba(17,17,17,0.5)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(cx + 0.5, 2); ctx.lineTo(cx + 0.5, geom.bodyH); ctx.stroke(); ctx.setLineDash([]);
+      let rows = '';
+      for (const c of geom.ch) {
+        const v = s.channels[c.c][idx];
+        if (Number.isFinite(v)) { ctx.fillStyle = traceColor(c.c); ctx.beginPath(); ctx.arc(cx, c.y(v), 2.6, 0, 2 * Math.PI); ctx.fill(); }
+        const label = s.labels[c.c] || 'ch ' + (c.c + 1);
+        rows += '<div class="ro-row"><span class="sw" style="background:' + traceColor(c.c) + '"></span>' +
+          '<span class="ro-lab" title="' + esc(label) + '">' + esc(label) + '</span><span class="ro-val">' + fmtVal(v) + '</span></div>';
+      }
+      const ts = s.timestamps[idx], rel = ts - s.timestamps[0];
+      readout.innerHTML = '<div class="ro-head">t = ' + ts.toFixed(4) + ' s <span class="ro-rel">(+' + rel.toFixed(4) + ' s)</span> · #' + idx.toLocaleString() + '</div>' + rows;
+      readout.hidden = false;
+      const bw = readout.offsetWidth || 180;
+      let left = cx + 16; if (left + bw > geom.w) left = cx - bw - 16; if (left < geom.labelW) left = geom.labelW;
+      readout.style.left = left + 'px';
+    }
+
+    function drawSelection(x0, x1) {
+      if (!baseImage) return;
+      const ctx = canvas.getContext('2d');
+      ctx.putImageData(baseImage, 0, 0);
+      const a = Math.max(geom.labelW, Math.min(x0, x1)), b = Math.min(geom.labelW + geom.plotW, Math.max(x0, x1));
+      ctx.fillStyle = 'rgba(17,17,17,0.08)'; ctx.fillRect(a, 2, Math.max(0, b - a), geom.bodyH - 2);
+      ctx.strokeStyle = 'rgba(17,17,17,0.45)'; ctx.setLineDash([2, 2]);
+      ctx.beginPath(); ctx.moveTo(a + 0.5, 2); ctx.lineTo(a + 0.5, geom.bodyH); ctx.moveTo(b + 0.5, 2); ctx.lineTo(b + 0.5, geom.bodyH); ctx.stroke(); ctx.setLineDash([]);
+      readout.hidden = true;
+    }
+
+    function applyZoom(x0, x1) {
+      const { labelW, plotW, i0, i1 } = geom;
+      let a = (Math.min(x0, x1) - labelW) / plotW, b = (Math.max(x0, x1) - labelW) / plotW;
+      a = Math.max(0, Math.min(1, a)); b = Math.max(0, Math.min(1, b));
+      if (b - a < 0.006) { overlay(x1); return; } // treat as a click, not a zoom
+      const span = i1 - i0;
+      const n0 = Math.floor(i0 + a * span), n1 = Math.ceil(i0 + b * span);
+      if (n1 - n0 < 4) return;
+      view = { i0: Math.max(0, n0), i1: Math.min(total, n1) };
+      draw(); overlay(null);
+    }
+
+    // pointer interaction
+    let dragging = false, dragStart = 0;
+    const relX = (e) => e.clientX - canvas.getBoundingClientRect().left;
+    canvas.addEventListener('mousedown', (e) => { dragging = true; dragStart = relX(e); });
+    canvas.addEventListener('mousemove', (e) => { const mx = relX(e); dragging ? drawSelection(dragStart, mx) : overlay(mx); });
+    canvas.addEventListener('mouseleave', () => { if (!dragging) overlay(null); });
+    window.addEventListener('mouseup', (e) => { if (!dragging) return; dragging = false; applyZoom(dragStart, relX(e)); });
+    canvas.addEventListener('dblclick', () => { view = { i0: 0, i1: total }; draw(); overlay(null); });
+
+    wrap.querySelector('[data-act="first"]').addEventListener('click', () => {
+      visible.length = 0; for (let c = 0; c < count && visible.length < DEFAULT_VISIBLE; c++) visible.push(c);
+      syncChips(); draw(); overlay(null);
+    });
+    wrap.querySelector('[data-act="clear"]').addEventListener('click', () => { visible.length = 0; syncChips(); draw(); overlay(null); });
+    wrap.querySelector('[data-act="reset"]').addEventListener('click', () => { view = { i0: 0, i1: total }; draw(); overlay(null); });
+
+    syncChips();
+    draw();
+    api.onRedraw(() => { draw(); overlay(null); });
+  }
+
+  // ---------- built-in visualizer: marker events ----------
+  function renderMarkerTable(container, s) {
+    const t0 = s.firstTimestamp;
+    const rows = s.strings.map((vals, j) => ({ t: s.timestamps[j], rel: s.timestamps[j] - t0, v: vals.join(' | ') }));
+    const wrap = document.createElement('div');
+    wrap.innerHTML =
+      '<div class="marker-filter"><input type="text" placeholder="Filter marker values..."><span class="marker-count"></span></div>' +
+      '<div class="tablewrap"><table><thead><tr><th>timestamp</th><th>relative</th><th>value</th></tr></thead><tbody></tbody></table></div>';
+    container.appendChild(wrap);
+    const input = wrap.querySelector('input');
+    const tbody = wrap.querySelector('tbody');
+    const countEl = wrap.querySelector('.marker-count');
+
+    function renderRows(q) {
+      const query = q.trim().toLowerCase();
+      const filtered = query ? rows.filter((r) => r.v.toLowerCase().includes(query)) : rows;
+      const shown = filtered.slice(0, MAX_MARKER_ROWS);
+      tbody.innerHTML = shown.map((r) =>
+        '<tr><td>' + r.t.toFixed(4) + '</td><td>+' + r.rel.toFixed(4) + ' s</td><td class="val">' + esc(r.v) + '</td></tr>'
+      ).join('') || '<tr><td colspan="3" style="color:var(--muted)">no markers match this filter</td></tr>';
+      countEl.textContent = filtered.length.toLocaleString() + ' of ' + rows.length.toLocaleString() + ' markers' +
+        (filtered.length > MAX_MARKER_ROWS ? ', showing first ' + MAX_MARKER_ROWS.toLocaleString() : '');
+    }
+    input.addEventListener('input', () => renderRows(input.value));
+    renderRows('');
+  }
+
+  // shared drag-to-zoom-in-time wiring for the whole-montage views
+  function attachTimeZoom(canvas, ctx2, get, apply, overlay, resetView) {
+    let dragging = false, dragStart = 0;
+    const relX = (e) => e.clientX - canvas.getBoundingClientRect().left;
+    const relY = (e) => e.clientY - canvas.getBoundingClientRect().top;
+    function drawSel(x0, x1) {
+      const g = get(); if (!g.base) return;
+      ctx2().putImageData(g.base, 0, 0);
+      const c = ctx2(), a = Math.max(g.labelW, Math.min(x0, x1)), b = Math.min(g.labelW + g.plotW, Math.max(x0, x1));
+      c.fillStyle = 'rgba(17,17,17,0.07)'; c.fillRect(a, 0, Math.max(0, b - a), g.bodyH);
+      c.strokeStyle = 'rgba(17,17,17,0.4)'; c.setLineDash([2, 2]);
+      c.beginPath(); c.moveTo(a + 0.5, 0); c.lineTo(a + 0.5, g.bodyH); c.moveTo(b + 0.5, 0); c.lineTo(b + 0.5, g.bodyH); c.stroke(); c.setLineDash([]);
+    }
+    canvas.addEventListener('mousedown', (e) => { dragging = true; dragStart = relX(e); });
+    canvas.addEventListener('mousemove', (e) => { dragging ? drawSel(dragStart, relX(e)) : overlay(relX(e), relY(e)); });
+    canvas.addEventListener('mouseleave', () => { if (!dragging) overlay(null); });
+    window.addEventListener('mouseup', (e) => { if (!dragging) return; dragging = false; apply(dragStart, relX(e)); });
+    canvas.addEventListener('dblclick', () => { resetView(); });
+  }
+
+  // ---------- built-in visualizer: all-channel stacked montage ----------
+  function renderMontage(container, s, api) {
+    const total = s.sampleCount, count = s.channels.length;
+    let view = { i0: 0, i1: total }, gain = 1;
+    const laneH = 16;
+    const wrap = document.createElement('div');
+    wrap.innerHTML =
+      '<div class="plot-toolbar">' +
+        '<div class="gain-ctl"><button type="button" class="btn-reset" data-act="gdown">Gain -</button><button type="button" class="btn-reset" data-act="gup">Gain +</button></div>' +
+        '<div class="plot-zoominfo eyebrow"></div>' +
+        '<button type="button" class="btn-reset" data-act="reset">Reset zoom</button>' +
+      '</div>' +
+      '<div class="viz-scroll plot-interactive"><canvas></canvas><div class="plot-readout" hidden></div></div>' +
+      '<div class="plotnote">all ' + count + ' channels, shared amplitude scale. drag to zoom in time, double click to reset. timestamps as recorded, no clock-offset correction.</div>';
+    container.appendChild(wrap);
+    const canvas = wrap.querySelector('canvas'), readout = wrap.querySelector('.plot-readout'), zoomInfo = wrap.querySelector('.plot-zoominfo');
+    let geom = null, baseImage = null;
+    const rel = (idx) => s.timestamps[idx] - s.timestamps[0];
+
+    function globalScale(i0, i1) {
+      let acc = 0, cnt = 0, step = Math.max(1, Math.floor((i1 - i0) / 2000));
+      for (let c = 0; c < count; c++) {
+        let sum = 0, sq = 0, m = 0;
+        for (let i = i0; i < i1; i += step) { const v = s.channels[c][i]; if (Number.isFinite(v)) { sum += v; sq += v * v; m++; } }
+        if (m > 1) { const mean = sum / m; acc += Math.sqrt(Math.max(0, sq / m - mean * mean)); cnt++; }
+      }
+      return cnt ? (acc / cnt) || 1 : 1;
+    }
+    function draw() {
+      const i0 = view.i0, i1 = view.i1, bodyH = count * laneH;
+      const { ctx, w } = setupCanvas(canvas, bodyH + 22);
+      ctx.font = '10px ui-monospace, Menlo, monospace';
+      let lw = 40; for (let c = 0; c < count; c++) lw = Math.max(lw, ctx.measureText((s.labels[c] || 'ch ' + (c + 1)).slice(0, 16)).width + 12);
+      const labelW = Math.round(Math.max(40, Math.min(150, lw))), plotW = Math.max(1, w - labelW - 6);
+      const scale = globalScale(i0, i1) * (3 / gain), step = Math.max(1, Math.floor((i1 - i0) / plotW));
+      ctx.strokeStyle = GRID; ctx.lineWidth = 1;
+      for (let g = 0; g <= 8; g++) { const x = labelW + plotW * g / 8; ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, bodyH); ctx.stroke(); }
+      const lanes = [];
+      for (let c = 0; c < count; c++) {
+        const base = c * laneH + laneH / 2, d = s.channels[c];
+        ctx.strokeStyle = '#f0f0f0'; ctx.beginPath(); ctx.moveTo(labelW, c * laneH + laneH - 0.5); ctx.lineTo(w, c * laneH + laneH - 0.5); ctx.stroke();
+        ctx.fillStyle = AXIS_TEXT; ctx.fillText((s.labels[c] || 'ch ' + (c + 1)).slice(0, 16), 4, base + 3);
+        let sum = 0, m = 0; for (let i = i0; i < i1; i += step) { const v = d[i]; if (Number.isFinite(v)) { sum += v; m++; } }
+        const center = m ? sum / m : 0, y = (v) => base - ((v - center) / scale) * laneH;
+        strokeChannel(ctx, d, i0, i1, labelW, plotW, y, '#1d1d1d');
+        lanes.push({ base, y });
+      }
+      ctx.fillStyle = AXIS_TEXT; ctx.font = '10px ui-monospace, Menlo, monospace';
+      ctx.fillText('+' + rel(i0).toFixed(2) + ' s', labelW, bodyH + 16);
+      const et = '+' + rel(i1 - 1).toFixed(2) + ' s'; ctx.fillText(et, w - ctx.measureText(et).width - 4, bodyH + 16);
+      geom = { labelW, plotW, bodyH, i0, i1, lanes, w, base: null };
+      baseImage = ctx.getImageData(0, 0, canvas.width, canvas.height); geom.base = baseImage;
+      zoomInfo.textContent = (i1 - i0 < total) ? 'zoom: ' + fmtDur(rel(i1 - 1) - rel(i0)) + ' of ' + fmtDur(rel(total - 1)) : 'full record: ' + total.toLocaleString() + ' samples';
+    }
+    function overlay(mx, my) {
+      if (!baseImage) return; const ctx = canvas.getContext('2d'); ctx.putImageData(baseImage, 0, 0);
+      if (mx == null) { readout.hidden = true; return; }
+      const { labelW, plotW, bodyH, i0, i1, lanes } = geom;
+      const cx = Math.max(labelW, Math.min(labelW + plotW, mx)), c = Math.max(0, Math.min(count - 1, Math.floor(my / laneH)));
+      const frac = plotW ? (cx - labelW) / plotW : 0, idx = Math.max(i0, Math.min(i1 - 1, Math.round(i0 + frac * (i1 - i0 - 1))));
+      ctx.strokeStyle = 'rgba(17,17,17,0.5)'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(cx + 0.5, 0); ctx.lineTo(cx + 0.5, bodyH); ctx.stroke(); ctx.setLineDash([]);
+      const v = s.channels[c][idx]; if (Number.isFinite(v)) { ctx.fillStyle = '#d62728'; ctx.beginPath(); ctx.arc(cx, lanes[c].y(v), 2.6, 0, 2 * Math.PI); ctx.fill(); }
+      const label = s.labels[c] || 'ch ' + (c + 1);
+      readout.innerHTML = '<div class="ro-head">' + esc(label) + ' · #' + idx.toLocaleString() + '</div><div class="ro-row"><span class="ro-lab">t = ' + s.timestamps[idx].toFixed(4) + ' s</span></div><div class="ro-row"><span class="ro-lab">value</span><span class="ro-val">' + fmtVal(v) + '</span></div>';
+      readout.hidden = false;
+      const bw = readout.offsetWidth || 160; let left = cx + 16; if (left + bw > geom.w) left = cx - bw - 16; if (left < labelW) left = labelW;
+      readout.style.left = left + 'px'; readout.style.top = Math.max(2, Math.min(bodyH - 62, my - 8)) + 'px';
+    }
+    function applyZoom(x0, x1) {
+      const { labelW, plotW, i0, i1 } = geom;
+      let a = (Math.min(x0, x1) - labelW) / plotW, b = (Math.max(x0, x1) - labelW) / plotW;
+      a = Math.max(0, Math.min(1, a)); b = Math.max(0, Math.min(1, b));
+      if (b - a < 0.006) { overlay(null); return; }
+      const span = i1 - i0, n0 = Math.floor(i0 + a * span), n1 = Math.ceil(i0 + b * span);
+      if (n1 - n0 < 4) return; view = { i0: Math.max(0, n0), i1: Math.min(total, n1) }; draw(); overlay(null);
+    }
+    attachTimeZoom(canvas, () => canvas.getContext('2d'), () => geom, applyZoom, overlay, () => { view = { i0: 0, i1: total }; draw(); overlay(null); });
+    wrap.querySelector('[data-act="gup"]').addEventListener('click', () => { gain = Math.min(64, gain * 1.5); draw(); overlay(null); });
+    wrap.querySelector('[data-act="gdown"]').addEventListener('click', () => { gain = Math.max(0.05, gain / 1.5); draw(); overlay(null); });
+    wrap.querySelector('[data-act="reset"]').addEventListener('click', () => { view = { i0: 0, i1: total }; draw(); overlay(null); });
+    draw(); api.onRedraw(() => { draw(); overlay(null); });
+  }
+
+  // ---------- built-in visualizer: heatmap / carpet plot ----------
+  function renderHeatmap(container, s, api) {
+    const total = s.sampleCount, count = s.channels.length;
+    let view = { i0: 0, i1: total };
+    const off = document.createElement('canvas'), offctx = off.getContext('2d');
+    const wrap = document.createElement('div');
+    wrap.innerHTML =
+      '<div class="plot-toolbar">' +
+        '<div class="colorbar">low<span class="grad"></span>high · per channel</div>' +
+        '<div class="plot-zoominfo eyebrow"></div>' +
+        '<button type="button" class="btn-reset" data-act="reset">Reset zoom</button>' +
+      '</div>' +
+      '<div class="plotwrap plot-interactive"><canvas></canvas><div class="plot-readout" hidden></div></div>' +
+      '<div class="plotnote">all ' + count + ' channels, amplitude as color, each channel centered and scaled to its own range. drag to zoom in time, double click to reset. timestamps as recorded.</div>';
+    container.appendChild(wrap);
+    const canvas = wrap.querySelector('canvas'), readout = wrap.querySelector('.plot-readout'), zoomInfo = wrap.querySelector('.plot-zoominfo');
+    wrap.querySelector('.grad').style.background = 'linear-gradient(90deg, rgb(59,76,192), rgb(242,242,242), rgb(180,24,38))';
+    let geom = null, baseImage = null;
+    const rel = (idx) => s.timestamps[idx] - s.timestamps[0];
+
+    function draw() {
+      const i0 = view.i0, i1 = view.i1, n = i1 - i0;
+      const cellH = Math.max(2, Math.min(16, 660 / count)), bodyH = Math.round(count * cellH);
+      const { ctx, w } = setupCanvas(canvas, bodyH + 22);
+      ctx.font = '10px ui-monospace, Menlo, monospace';
+      const showLabels = cellH >= 10;
+      let labelW = 44;
+      if (showLabels) { let lw = 40; for (let c = 0; c < count; c++) lw = Math.max(lw, ctx.measureText((s.labels[c] || 'ch ' + (c + 1)).slice(0, 14)).width + 10); labelW = Math.round(Math.min(140, lw)); }
+      const plotW = Math.max(1, w - labelW - 6), cols = Math.max(1, Math.floor(plotW));
+      const img = offctx.createImageData(cols, count), px = img.data;
+      const colSum = new Float64Array(cols), colCnt = new Float64Array(cols);
+      for (let c = 0; c < count; c++) {
+        colSum.fill(0); colCnt.fill(0);
+        const d = s.channels[c]; let sum = 0, mn = Infinity, mx = -Infinity, m = 0;
+        for (let i = i0; i < i1; i++) { const v = d[i]; if (Number.isFinite(v)) { sum += v; if (v < mn) mn = v; if (v > mx) mx = v; m++; const x = Math.min(cols - 1, Math.floor((i - i0) / n * cols)); colSum[x] += v; colCnt[x]++; } }
+        const mean = m ? sum / m : 0; let scale = Math.max(Math.abs(mx - mean), Math.abs(mn - mean)); if (!(scale > 0)) scale = 1;
+        for (let x = 0; x < cols; x++) {
+          const col = divColor(colCnt[x] ? (colSum[x] / colCnt[x] - mean) / scale : 0), o = (c * cols + x) * 4;
+          px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = 255;
+        }
+      }
+      off.width = cols; off.height = count; offctx.putImageData(img, 0, 0);
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0, cols, count, labelW, 0, plotW, bodyH);
+      ctx.fillStyle = AXIS_TEXT;
+      if (showLabels) { for (let c = 0; c < count; c++) ctx.fillText((s.labels[c] || 'ch ' + (c + 1)).slice(0, 14), 4, c * cellH + cellH / 2 + 3); }
+      else { const stepc = Math.ceil(12 / cellH); for (let c = 0; c < count; c += stepc) ctx.fillText(String(c + 1), 4, c * cellH + cellH / 2 + 3); }
+      ctx.fillText('+' + rel(i0).toFixed(2) + ' s', labelW, bodyH + 16);
+      const et = '+' + rel(i1 - 1).toFixed(2) + ' s'; ctx.fillText(et, w - ctx.measureText(et).width - 4, bodyH + 16);
+      geom = { labelW, plotW, bodyH, cellH, i0, i1, w, base: null };
+      baseImage = ctx.getImageData(0, 0, canvas.width, canvas.height); geom.base = baseImage;
+      zoomInfo.textContent = (i1 - i0 < total) ? 'zoom: ' + fmtDur(rel(i1 - 1) - rel(i0)) + ' of ' + fmtDur(rel(total - 1)) : 'full record: ' + total.toLocaleString() + ' samples';
+    }
+    function overlay(mx, my) {
+      if (!baseImage) return; const ctx = canvas.getContext('2d'); ctx.putImageData(baseImage, 0, 0);
+      if (mx == null) { readout.hidden = true; return; }
+      const { labelW, plotW, cellH, bodyH, i0, i1 } = geom;
+      const cx = Math.max(labelW, Math.min(labelW + plotW, mx)), c = Math.max(0, Math.min(count - 1, Math.floor(my / cellH)));
+      const frac = plotW ? (cx - labelW) / plotW : 0, idx = Math.max(i0, Math.min(i1 - 1, Math.round(i0 + frac * (i1 - i0 - 1))));
+      ctx.strokeStyle = 'rgba(17,17,17,0.7)'; ctx.lineWidth = 1;
+      ctx.strokeRect(labelW, c * cellH + 0.5, plotW, Math.max(1, cellH - 1));
+      ctx.beginPath(); ctx.moveTo(cx + 0.5, 0); ctx.lineTo(cx + 0.5, bodyH); ctx.stroke();
+      const label = s.labels[c] || 'ch ' + (c + 1), v = s.channels[c][idx];
+      readout.innerHTML = '<div class="ro-head">' + esc(label) + '</div><div class="ro-row"><span class="ro-lab">t = ' + s.timestamps[idx].toFixed(4) + ' s</span></div><div class="ro-row"><span class="ro-lab">value</span><span class="ro-val">' + fmtVal(v) + '</span></div>';
+      readout.hidden = false;
+      const bw = readout.offsetWidth || 160; let left = cx + 16; if (left + bw > geom.w) left = cx - bw - 16; if (left < labelW) left = labelW;
+      readout.style.left = left + 'px'; readout.style.top = Math.max(2, Math.min(bodyH - 62, my - 8)) + 'px';
+    }
+    function applyZoom(x0, x1) {
+      const { labelW, plotW, i0, i1 } = geom;
+      let a = (Math.min(x0, x1) - labelW) / plotW, b = (Math.max(x0, x1) - labelW) / plotW;
+      a = Math.max(0, Math.min(1, a)); b = Math.max(0, Math.min(1, b));
+      if (b - a < 0.006) { overlay(null); return; }
+      const span = i1 - i0, n0 = Math.floor(i0 + a * span), n1 = Math.ceil(i0 + b * span);
+      if (n1 - n0 < 4) return; view = { i0: Math.max(0, n0), i1: Math.min(total, n1) }; draw(); overlay(null);
+    }
+    attachTimeZoom(canvas, () => canvas.getContext('2d'), () => geom, applyZoom, overlay, () => { view = { i0: 0, i1: total }; draw(); overlay(null); });
+    wrap.querySelector('[data-act="reset"]').addEventListener('click', () => { view = { i0: 0, i1: total }; draw(); overlay(null); });
+    draw(); api.onRedraw(() => { draw(); overlay(null); });
+  }
+
+  // ---------- visualizer registry ----------
+  // A visualizer decides if it applies to a stream, then renders into a container.
+  //   { id, label, applies(stream) -> bool, render(container, stream, api) }
+  // api = { esc, fmtNum, fmtVal, fmtDur, TRACE_COLORS, traceColor, setupCanvas,
+  //         extentRange, envelopeRange, strokeChannel, onRedraw(fn) }
+  const VISUALIZERS = [];
+  const registerVisualizer = (v) => VISUALIZERS.push(v);
+
+  const isNumericStream = (s) => s.format !== 'string' && s.sampleCount > 0 && s.channels.length > 0;
+  registerVisualizer({
+    id: 'signal', label: 'Per-channel',
+    applies: isNumericStream,
+    priority: (s) => s.channels.length <= 16 ? 2 : 0, // default view for low channel counts
+    render: renderSignalPlot,
+  });
+  registerVisualizer({
+    id: 'montage', label: 'Montage (all)',
+    applies: (s) => isNumericStream(s) && s.channels.length > 1,
+    render: renderMontage,
+  });
+  registerVisualizer({
+    id: 'heatmap', label: 'Heatmap (all)',
+    applies: (s) => isNumericStream(s) && s.channels.length > 1,
+    priority: (s) => s.channels.length > 16 ? 3 : 0, // default view for high channel counts
+    render: renderHeatmap,
+  });
+  registerVisualizer({
+    id: 'markers', label: 'Marker events',
+    applies: (s) => s.format === 'string' && s.sampleCount > 0,
+    render: renderMarkerTable,
+  });
+
+  // ============================================================
+  // ==CUSTOM-VISUALIZERS==
+  // Your internal visualization plugs in here. Call registerVisualizer with an
+  // object that matches the interface documented above. Example:
+  //
+  //   registerVisualizer({
+  //     id: 'my-view',
+  //     label: 'My View',
+  //     applies: (s) => s.type === 'EEG',          // when this tab shows up
+  //     render: (container, stream, api) => {
+  //       // build DOM into `container`; use api.* helpers for consistent styling.
+  //       // for a resizable canvas plot, call api.onRedraw(redrawFn).
+  //     },
+  //   });
+  // ============================================================
+
+  const API = { esc, fmtNum, fmtVal, fmtDur, TRACE_COLORS, traceColor, setupCanvas, extentRange, envelopeRange, strokeChannel, onRedraw: (fn) => { redrawActivePlot = fn; } };
+
+  function mountVisualizers(mount, s) {
+    const apply = VISUALIZERS.filter((v) => { try { return v.applies(s); } catch (e) { return false; } });
+    if (!apply.length) { mount.innerHTML = '<p class="note">no preview available for this stream</p>'; return; }
+    const prio = (v) => { try { return v.priority ? v.priority(s) : 0; } catch (e) { return 0; } };
+    let idx = apply.reduce((best, v, k, arr) => prio(v) > prio(arr[best]) ? k : best, 0);
+    const bar = document.createElement('div'); bar.className = 'viz-tabs';
+    const body = document.createElement('div'); body.className = 'viz-body';
+    apply.forEach((v, k) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'viz-tab' + (k === idx ? ' active' : ''); b.textContent = v.label;
+      b.addEventListener('click', () => { idx = k; bar.querySelectorAll('.viz-tab').forEach((x, j) => x.classList.toggle('active', j === k)); show(); });
+      bar.appendChild(b);
+    });
+    if (apply.length > 1) mount.appendChild(bar);
+    mount.appendChild(body);
+    function show() {
+      redrawActivePlot = null;
+      body.innerHTML = '';
+      try { apply[idx].render(body, s, API); }
+      catch (e) { body.innerHTML = '<p class="note">visualization error: ' + esc(e.message) + '</p>'; }
+    }
+    show();
+  }
+
+  // ---------- rendering ----------
+  function render(res, fileName, fileSize) {
+    result = res;
+    const withData = res.streams.filter((s) => s.sampleCount > 0);
+    const dur = withData.length ? Math.max(...withData.map((s) => s.lastTimestamp)) - Math.min(...withData.map((s) => s.firstTimestamp)) : null;
+    $('fileStats').innerHTML =
+      '<b>' + esc(fileName) + '</b> · ' + fmtBytes(fileSize) + ' · ' +
+      res.streams.length + ' stream' + (res.streams.length === 1 ? '' : 's') +
+      (dur != null ? ' · ' + fmtDur(dur) : '') +
+      (res.boundaries ? ' · ' + res.boundaries + ' boundary chunks' : '');
+    $('fileStats').title = fileName;
+
+    const warn = $('warnings');
+    warn.style.display = res.warnings.length ? 'block' : 'none';
+    warn.textContent = res.warnings.join('\n');
+
+    const list = $('streamList');
+    list.innerHTML = '<div class="listhead eyebrow">' + res.streams.length + ' stream' + (res.streams.length === 1 ? '' : 's') + '</div>';
+    res.streams.forEach((s, i) => {
+      const card = document.createElement('button');
+      card.type = 'button'; card.className = 'card';
+      card.innerHTML =
+        '<div class="name"><span class="nm" title="' + esc(s.name) + '">' + esc(s.name) + '</span><span class="type" title="' + esc(s.type || '') + '">' + esc(s.type || '?') + '</span></div>' +
+        '<div class="meta">' + esc(s.format || 'no header') + ' · ' + s.channelCount + ' ch · ' + (s.nominalSrate ? fmtNum(s.nominalSrate) + ' Hz' : 'irregular') + '</div>' +
+        '<div class="meta">' + fmtNum(s.sampleCount) + ' samples · ' + fmtDur(s.sampleCount ? s.duration : null) + '</div>' +
+        '<canvas></canvas>';
+      card.addEventListener('click', () => selectStream(i));
+      list.appendChild(card);
+      drawSparkline(card.querySelector('canvas'), s);
+    });
+
+    $('drop').style.display = 'none';
+    $('inspector').classList.add('active');
+    if (res.streams.length) selectStream(0);
+    else $('detail').innerHTML = '<p class="note">No streams found in this file.</p>';
+  }
+
+  function selectStream(i) {
+    const s = result.streams[i];
+    redrawActivePlot = null;
+    document.querySelectorAll('.card').forEach((c, j) => c.classList.toggle('selected', j === i));
+    const kv = [
+      ['Stream ID', s.id],
+      ['Format', s.format || DASH],
+      ['Channels', s.channelCount],
+      ['Nominal rate', s.nominalSrate ? fmtNum(s.nominalSrate) + ' Hz' : 'irregular (0)'],
+      ['Effective rate', s.effectiveSrate ? fmtNum(s.effectiveSrate) + ' Hz' : DASH],
+      ['Samples', fmtNum(s.sampleCount)],
+      ['Duration', fmtDur(s.sampleCount > 1 ? s.duration : null)],
+      ['First timestamp', s.firstTimestamp == null ? DASH : s.firstTimestamp.toFixed(4) + ' s'],
+      ['Last timestamp', s.lastTimestamp == null ? DASH : s.lastTimestamp.toFixed(4) + ' s'],
+      ['Clock offsets', s.clockOffsets.length ? s.clockOffsets.length + ' (' + (s.clockOffsets.reduce((a, o) => a + o.offset, 0) / s.clockOffsets.length * 1000).toFixed(2) + ' ms avg)' : 'none'],
+    ];
+    let html =
+      '<h2>' + esc(s.name) + '<span class="type">' + esc(s.type || '') + '</span></h2>' +
+      '<div class="sub">stream ' + s.id + (s.footerXML ? '' : ' · no footer (recording may have been interrupted)') + '</div>' +
+      '<div class="kv">' + kv.map(([k, v]) => '<div><div class="k">' + k + '</div><div class="v">' + v + '</div></div>').join('') + '</div>' +
+      '<div id="vizmount"></div>';
+    if (s.headerXML) html += '<details open><summary>Stream header XML</summary><pre>' + xmlHtml(s.headerXML) + '</pre></details>';
+    if (s.footerXML) html += '<details><summary>Stream footer XML</summary><pre>' + xmlHtml(s.footerXML) + '</pre></details>';
+    if (result.fileHeaderXML) html += '<details><summary>File header XML</summary><pre>' + xmlHtml(result.fileHeaderXML) + '</pre></details>';
+
+    $('detail').innerHTML = html;
+    mountVisualizers($('vizmount'), s);
+  }
+
+  // ---------- file loading ----------
+  async function loadFile(file) {
+    $('status').style.display = 'block';
+    $('status').textContent = 'Parsing ' + file.name + '...';
+    try {
+      let buf;
+      const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+      if (head[0] === 0x1f && head[1] === 0x8b) { // gzip (.xdfz)
+        const ds = new DecompressionStream('gzip');
+        buf = await new Response(file.stream().pipeThrough(ds)).arrayBuffer();
+      } else {
+        buf = await file.arrayBuffer();
+      }
+      render(XDF.parse(buf), file.name, file.size);
+    } catch (e) {
+      $('warnings').style.display = 'block';
+      $('warnings').textContent = 'Could not read this file: ' + e.message;
+    } finally {
+      $('status').style.display = 'none';
+    }
+  }
+  // exposed for automated end-to-end testing
+  window.__loadArrayBuffer = (buf, name) => render(XDF.parse(buf), name || 'test.xdf', buf.byteLength);
+
+  // ---------- events ----------
+  $('openBtn').addEventListener('click', () => $('fileInput').click());
+  $('drop').addEventListener('click', () => $('fileInput').click());
+  $('fileInput').addEventListener('change', (e) => e.target.files[0] && loadFile(e.target.files[0]));
+  ['dragover', 'dragleave', 'drop'].forEach((evt) =>
+    document.body.addEventListener(evt, (e) => {
+      e.preventDefault();
+      $('drop').classList.toggle('over', evt === 'dragover');
+      if (evt === 'drop' && e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+    })
+  );
+  let rafPending = false;
+  window.addEventListener('resize', () => {
+    if (rafPending) return; rafPending = true;
+    requestAnimationFrame(() => { rafPending = false; if (redrawActivePlot) redrawActivePlot(); });
+  });
+})();
+</script>
+</body>
+</html>
